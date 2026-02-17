@@ -1,0 +1,17 @@
+1) DATABASE
+Purpose: create_engine sets up the connection between your Python code and the database.
+
+The DATABASE_URL is a string that tells SQLAlchemy which database to use:
+
+SessionLocal = sessionmaker(bind=engine)
+urpose: sessionmaker is a factory for creating sessions.
+
+Session = a temporary “workspace” for talking to the database.
+
+You can add(), update(), delete() rows.
+
+You commit() changes to save them.
+
+You rollback() if something fails.
+
+SessionLocal() will give you a new session connected to your database.
