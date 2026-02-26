@@ -15,3 +15,112 @@ You commit() changes to save them.
 You rollback() if something fails.
 
 SessionLocal() will give you a new session connected to your database.
+
+
+Models 
+Types 
+from sqlalchemy import (
+    String,
+    Integer,
+    Float,
+    Boolean,
+    DateTime,
+    Date,
+    Text,
+    Numeric,
+    JSON,
+    ForeignKey
+)
+Examples 
+is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+created_at: Mapped[datetime] = mapped_column(DateTime)
+
+birthday: Mapped[date] = mapped_column(Date)
+
+content: Mapped[str] = mapped_column(Text)
+
+price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+
+metadata: Mapped[dict] = mapped_column(JSON)
+
+Constraints
+Common options:
+
+primary_key=True
+
+index=True
+
+unique=True
+
+nullable=False
+
+default=value
+
+server_default="..."
+
+Relationship 
+One to Many 
+from sqlalchemy import ForeignKey
+from sqlalchemy.orm import relationship
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+
+    products: Mapped[list["Product"]] = relationship(back_populates="owner")
+
+
+class Product(Base):
+    __tablename__ = "products"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    owner: Mapped["User"] = relationship(back_populates="products")
+
+2)One To One 
+class Profile(Base):
+    __tablename__ = "profiles"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id"),
+        unique=True
+    )
+
+    user: Mapped["User"] = relationship(back_populates="profile")
+
+3) Many to Many
+from sqlalchemy import Table, Column
+
+product_tags = Table(
+    "product_tags",
+    Base.metadata,
+    Column("product_id", ForeignKey("products.id"), primary_key=True),
+    Column("tag_id", ForeignKey("tags.id"), primary_key=True),
+)
+
+class Product(Base):
+    __tablename__ = "products"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    tags: Mapped[list["Tag"]] = relationship(
+        secondary=product_tags,
+        back_populates="products"
+    )
+
+
+class Tag(Base):
+    __tablename__ = "tags"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+
+    products: Mapped[list["Product"]] = relationship(
+        secondary=product_tags,
+        back_populates="tags"
+    )
