@@ -124,3 +124,214 @@ class Tag(Base):
         secondary=product_tags,
         back_populates="tags"
     )
+
+Extra model features 
+from sqlalchemy import ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+
+    products: Mapped[list["Product"]] = relationship(
+        back_populates="owner",
+        cascade="all, delete"
+    )
+
+
+class Product(Base):
+    __tablename__ = "products"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    owner: Mapped["User"] = relationship(back_populates="products")
+
+owner_id: Mapped[int] = mapped_column(
+    ForeignKey("users.id", ondelete="CASCADE")
+)
+
+3️⃣ lazy="selectin"
+
+Controls how related data is loaded.
+
+Default (lazy loading)
+products = relationship(back_populates="owner")
+
+When you access:
+
+user.products
+
+4️⃣ Hybrid Properties 🔥🔥
+
+Very powerful feature.
+
+Allows:
+
+Python-level property
+
+AND SQL query usage
+
+Example: Product with price + tax
+
+from sqlalchemy.ext.hybrid import hybrid_property
+
+class Product(Base):
+    __tablename__ = "products"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    price: Mapped[float] = mapped_column()
+
+    @hybrid_property
+    def price_with_tax(self):
+        return self.price * 1.18
+
+5️⃣ Index
+
+Improves query performance.
+
+name: Mapped[str] = mapped_column(
+    String(100),
+    index=True
+)
+
+6️⃣ Composite Primary Keys
+
+When two columns together form the primary key.
+
+Example: OrderItem
+
+class OrderItem(Base):
+    __tablename__ = "order_items"
+
+    order_id: Mapped[int] = mapped_column(
+        ForeignKey("orders.id"),
+        primary_key=True
+    )
+
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id"),
+        primary_key=True
+    )
+
+    quantity: Mapped[int]
+
+7️⃣ Cascade Delete Orphan (VERY USEFUL)
+products = relationship(
+    back_populates="owner",
+    cascade="all, delete-orphan"
+)
+
+------------------------------------SCHEMAS ----------------------------------
+
+1️⃣ Field Customization (Field())
+
+You already saw basic types.
+
+Now advanced field options:
+
+from pydantic import BaseModel, Field
+from decimal import Decimal
+
+class Product(BaseModel):
+    name: str = Field(
+        min_length=2,
+        max_length=100,
+        title="Product Name",
+        description="Name of the product"
+    )
+
+    price: Decimal = Field(
+        gt=0,
+        max_digits=10,
+        decimal_places=2
+    )
+Available constraints:
+Type	Constraints
+str	min_length, max_length, pattern
+int	gt, ge, lt, le
+float	gt, ge, lt, le
+Decimal	max_digits, decimal_places
+
+2️⃣ Field Validators 🔥
+
+Custom validation logic.
+
+Pydantic v2 style:
+from pydantic import field_validator
+
+class Product(BaseModel):
+    name: str
+    price: float
+
+    @field_validator("name")
+    @classmethod
+    def name_must_not_be_admin(cls, value):
+        if value.lower() == "admin":
+            raise ValueError("Invalid product name")
+        return value
+
+3️⃣ Model Validators (Validate Whole Object)
+from pydantic import model_validator
+
+class Product(BaseModel):
+    price: float
+    discount_price: float
+
+    @model_validator(mode="after")
+    def check_prices(self):
+        if self.discount_price > self.price:
+            raise ValueError("Discount cannot exceed price")
+        return self
+
+4️⃣ Computed Fields (Like Hybrid But For Schemas)
+from pydantic import computed_field
+
+class Product(BaseModel):
+    price: float
+
+    @computed_field
+    @property
+    def price_with_tax(self) -> float:
+        return self.price * 1.18
+
+5️⃣ Optional vs Required
+
+Very important concept.
+
+name: str            # Required
+name: Optional[str]  # Required but can be None
+name: Optional[str] = None  # Optional field
+
+6️⃣ Aliases (Rename Fields in API)
+class Product(BaseModel):
+    product_name: str = Field(alias="name")
+
+    model_config = {
+        "populate_by_name": True
+    }
+
+7️⃣ Schema Config (model_config options)
+
+In v2:
+
+from pydantic import ConfigDict
+
+class Product(BaseModel):
+    name: str
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        str_strip_whitespace=True,
+        extra="forbid"
+    )
+Common options:
+Option	What it does
+from_attributes	Allow ORM objects
+extra="forbid"	Reject unknown fields
+str_strip_whitespace	Auto trim strings
+validate_assignment	Validate on update
+frozen=True	Make immutable schema
