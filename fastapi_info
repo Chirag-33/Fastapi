@@ -225,7 +225,7 @@ products = relationship(
     cascade="all, delete-orphan"
 )
 
-------------------------------------SCHEMAS ----------------------------------
+------------------------------------S ----------------------------------
 
 1️⃣ Field Customization (Field())
 
@@ -328,6 +328,31 @@ class Product(BaseModel):
         str_strip_whitespace=True,
         extra="forbid"
     )
+
+8). Computed Fields (Derived Data)
+
+You can generate fields automatically.
+
+from pydantic import BaseModel, computed_field
+
+class User(BaseModel):
+    first_name: str
+    last_name: str
+
+    @computed_field
+    @property
+    def full_name(self) -> str:
+        return f"{self.first_name} {self.last_name}"
+
+👉 Response will include:
+
+{
+  "first_name": "Rahul",
+  "last_name": "Sharma",
+  "full_name": "Rahul Sharma"
+}
+
+
 Common options:
 Option	What it does
 from_attributes	Allow ORM objects
