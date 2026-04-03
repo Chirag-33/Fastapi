@@ -1,0 +1,107 @@
+Alembic Cheat Sheet (FastAPI / SQLAlchemy)
+1️⃣ Setup / Initialization
+# Install Alembic
+pip install alembic
+
+# Initialize Alembic in project
+alembic init alembic
+
+Result:
+
+alembic/ → migrations folder
+alembic/versions/ → individual migration scripts
+alembic.ini → config
+2️⃣ Configure DB URL
+
+In alembic.ini or override in env.py:
+
+sqlalchemy.url = postgresql://user:pass@localhost/dbname
+
+In alembic/env.py:
+
+from app.models import Base  # your SQLAlchemy Base
+target_metadata = Base.metadata
+3️⃣ Daily Workflow
+Sync & Upgrade (always first)
+alembic current        # see current revision
+alembic upgrade head   # apply latest migration
+Generate migration
+alembic revision --autogenerate -m "message"
+Review migration
+
+Check upgrade() and downgrade()
+
+Apply migration
+alembic upgrade head
+Rollback if needed
+alembic downgrade -1
+4️⃣ Migration File Anatomy
+revision = 'f63bc2a9ae6b'
+down_revision = 'd95cc7e18b77'  # previous migration
+branch_labels = None
+depends_on = None
+
+def upgrade():
+    # forward changes (add/alter)
+    op.add_column('table', sa.Column('name', sa.String()))
+
+def downgrade():
+    # reverse changes (drop/alter back)
+    op.drop_column('table', 'name')
+
+Key Concepts:
+
+revision → unique migration ID
+down_revision → migration dependency
+upgrade() → apply changes
+downgrade() → rollback changes
+op → Alembic operations
+sa → SQLAlchemy types
+5️⃣ Common Operations
+Operation	Alembic / op	Example
+Add column	op.add_column	op.add_column('users', sa.Column('email', sa.String(), nullable=True))
+Drop column	op.drop_column	op.drop_column('users', 'email')
+Create table	op.create_table	op.create_table('users', sa.Column('id', sa.Integer(), primary_key=True))
+Drop table	op.drop_table	op.drop_table('users')
+Alter column	op.alter_column	op.alter_column('users', 'name', nullable=False)
+Create index	op.create_index	op.create_index('ix_name', 'users', ['name'])
+Drop index	op.drop_index	op.drop_index('ix_name', 'users')
+
+Use with op.batch_alter_table('table') as batch_op: for altering existing tables safely
+
+6️⃣ Advanced / Team Tips
+Always upgrade to latest head before generating migration
+Autogenerate is helpful but review manually
+Column renames, type changes may need manual edits
+Don’t edit old migrations
+Descriptive messages → alembic revision --autogenerate -m "add email to customer"
+Merge heads if parallel migrations:
+alembic merge -m "merge heads" <head1> <head2>
+Downgrade may lose data → backup first
+7️⃣ Essential Commands Only (What You Really Use)
+alembic init alembic          # setup
+alembic revision --autogenerate -m "message"  # generate migration
+alembic upgrade head          # apply migrations
+alembic downgrade -1          # rollback last migration
+alembic current               # check current revision
+alembic history               # see migration history
+8️⃣ Mental Model
+Models (code)  --->  Alembic Migration (diff)  ---> Database (applied schema)
+          ^                                    ^
+          |                                    |
+   downgrade() <-- rollback to previous revision
+Models = source of truth
+Alembic = generates and applies diffs
+DB = final schema state
+9️⃣ Common Mistakes (Avoid These)
+Editing old migrations
+Generating migration without syncing latest head
+Ignoring downgrade risks
+Using vague revision messages
+Forgetting batch_alter_table on SQLite / legacy DBs
+
+💡 Pro Tip: Think of Alembic like Git for your DB.
+
+revision → commit
+upgrade/downgrade → forward/backward
+merge heads → resolve parallel commits
