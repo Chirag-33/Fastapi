@@ -1,68 +1,84 @@
-1) DATABASE
-Purpose: create_engine sets up the connection between your Python code and the database.
+# FastAPI, SQLAlchemy 2.0 & Pydantic v2 — Study & Interview Guide
 
-The DATABASE_URL is a string that tells SQLAlchemy which database to use:
+> Combined from your SQLAlchemy + Pydantic notes and an audit of `D:\fastapi_project`.
 
-SessionLocal = sessionmaker(bind=engine)
-urpose: sessionmaker is a factory for creating sessions.
+---
 
-Session = a temporary “workspace” for talking to the database.
+## Part 1: SQLAlchemy 2.0 (Database & ORM)
 
-You can add(), update(), delete() rows.
+### 1. Engine & Session Setup
 
-You commit() changes to save them.
+- **`create_engine` / `create_async_engine`**: Sets up the connection pool between your Python code and the database.
+- **`DATABASE_URL`**: Connection string telling SQLAlchemy which driver & database to use (e.g., `postgresql+asyncpg://...` or `sqlite+aiosqlite:///./project.db`).
+- **`sessionmaker` / `async_sessionmaker`**: A factory for creating `Session` objects.
+- **`Session`**: A temporary workspace for talking to the database (`add()`, `execute()`, `delete()`, `commit()` to save, `rollback()` if something fails).
 
-You rollback() if something fails.
+```python
+# Sync example
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
-SessionLocal() will give you a new session connected to your database.
+engine = create_engine("sqlite:///./app.db")
+SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
+class Base(DeclarativeBase):
+    pass
+```
 
-Models 
-Types 
-from sqlalchemy import (
-    String,
-    Integer,
-    Float,
-    Boolean,
-    DateTime,
-    Date,
-    Text,
-    Numeric,
-    JSON,
-    ForeignKey
+```python
+# Async example (used in FastAPI)
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from sqlalchemy.orm import DeclarativeBase
+
+engine = create_async_engine("sqlite+aiosqlite:///./project.db")
+AsyncSessionLocal = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False,  # Important in async so accessing fields after commit doesn't trigger lazy I/O
 )
-Examples 
-is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+```
 
-created_at: Mapped[datetime] = mapped_column(DateTime)
+---
 
-birthday: Mapped[date] = mapped_column(Date)
+### 2. Column Types & Constraints
 
-content: Mapped[str] = mapped_column(Text)
+```python
+from datetime import datetime, date
+from decimal import Decimal
+from sqlalchemy import (
+    String, Integer, Float, Boolean, DateTime, Date,
+    Text, Numeric, JSON, ForeignKey
+)
+from sqlalchemy.orm import Mapped, mapped_column
 
-price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+class ExampleModel(Base):
+    __tablename__ = "examples"
 
-metadata: Mapped[dict] = mapped_column(JSON)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    birthday: Mapped[date] = mapped_column(Date)
+    content: Mapped[str] = mapped_column(Text)
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    meta: Mapped[dict] = mapped_column(JSON)
+```
 
-Constraints
-Common options:
+**Common column constraints:**
+- `primary_key=True`
+- `index=True` *(creates DB index to speed up `WHERE` / `ORDER BY` lookups)*
+- `unique=True`
+- `nullable=False`
+- `default=value` *(Python-side default)*
+- `server_default="..."` *(DB-side `DEFAULT` in SQL)*
 
-primary_key=True
+---
 
-index=True
+### 3. Relationships
 
-unique=True
-
-nullable=False
-
-default=value
-
-server_default="..."
-
-Relationship 
-One to Many 
-from sqlalchemy import ForeignKey
-from sqlalchemy.orm import relationship
+#### One-to-Many
+```python
+from sqlalchemy import ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 class User(Base):
     __tablename__ = "users"
@@ -70,31 +86,34 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
 
-    products: Mapped[list["Product"]] = relationship(back_populates="owner")
-
+    products: Mapped[list["Product"]] = relationship(
+        back_populates="owner",
+        cascade="all, delete-orphan",
+    )
 
 class Product(Base):
     __tablename__ = "products"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(255))
+    name: Mapped[str] = mapped_column(String(255), index=True)
 
-    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     owner: Mapped["User"] = relationship(back_populates="products")
+```
 
-2)One To One 
+#### One-to-One
+```python
 class Profile(Base):
     __tablename__ = "profiles"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id"),
-        unique=True
-    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
 
     user: Mapped["User"] = relationship(back_populates="profile")
+```
 
-3) Many to Many
+#### Many-to-Many
+```python
 from sqlalchemy import Table, Column
 
 product_tags = Table(
@@ -106,236 +125,119 @@ product_tags = Table(
 
 class Product(Base):
     __tablename__ = "products"
-
     id: Mapped[int] = mapped_column(primary_key=True)
-
-    tags: Mapped[list["Tag"]] = relationship(
-        secondary=product_tags,
-        back_populates="products"
-    )
-
+    tags: Mapped[list["Tag"]] = relationship(secondary=product_tags, back_populates="products")
 
 class Tag(Base):
     __tablename__ = "tags"
-
     id: Mapped[int] = mapped_column(primary_key=True)
+    products: Mapped[list["Product"]] = relationship(secondary=product_tags, back_populates="tags")
+```
 
-    products: Mapped[list["Product"]] = relationship(
-        secondary=product_tags,
-        back_populates="tags"
-    )
+---
 
-Extra model features 
-from sqlalchemy import ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+### 4. Loading Strategies, Hybrid Properties, Indexes & Composite Keys
 
-class User(Base):
-    __tablename__ = "users"
+#### `lazy="selectin"` (and `selectinload`) — Preventing the N+1 Query Problem
+- By default, `relationship()` uses lazy loading (`lazy="select"`), which fires an extra SQL query when you access `user.products` (and **breaks in `AsyncSession`** with `MissingGreenlet`!).
+- Use `lazy="selectin"` on the relationship **or** `.options(selectinload(User.products))` in your query so SQLAlchemy fetches related rows in 1 clean `WHERE id IN (...)` query.
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String)
+#### Hybrid Properties (Python + SQL Usage)
+Allows using the property both on a Python instance AND inside `WHERE` / `ORDER BY` SQL queries:
 
-    products: Mapped[list["Product"]] = relationship(
-        back_populates="owner",
-        cascade="all, delete"
-    )
-
-
-class Product(Base):
-    __tablename__ = "products"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String)
-
-    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    owner: Mapped["User"] = relationship(back_populates="products")
-
-owner_id: Mapped[int] = mapped_column(
-    ForeignKey("users.id", ondelete="CASCADE")
-)
-
-3️⃣ lazy="selectin"
-
-Controls how related data is loaded.
-
-Default (lazy loading)
-products = relationship(back_populates="owner")
-
-When you access:
-
-user.products
-
-4️⃣ Hybrid Properties 🔥🔥
-
-Very powerful feature.
-
-Allows:
-
-Python-level property
-
-AND SQL query usage
-
-Example: Product with price + tax
-
+```python
 from sqlalchemy.ext.hybrid import hybrid_property
 
 class Product(Base):
     __tablename__ = "products"
-
     id: Mapped[int] = mapped_column(primary_key=True)
     price: Mapped[float] = mapped_column()
 
     @hybrid_property
     def price_with_tax(self):
         return self.price * 1.18
+```
 
-5️⃣ Index
+#### Composite Primary Keys
+When two columns together form the primary key:
 
-Improves query performance.
-
-name: Mapped[str] = mapped_column(
-    String(100),
-    index=True
-)
-
-6️⃣ Composite Primary Keys
-
-When two columns together form the primary key.
-
-Example: OrderItem
-
+```python
 class OrderItem(Base):
     __tablename__ = "order_items"
 
-    order_id: Mapped[int] = mapped_column(
-        ForeignKey("orders.id"),
-        primary_key=True
-    )
-
-    product_id: Mapped[int] = mapped_column(
-        ForeignKey("products.id"),
-        primary_key=True
-    )
-
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), primary_key=True)
     quantity: Mapped[int]
+```
 
-7️⃣ Cascade Delete Orphan (VERY USEFUL)
-products = relationship(
-    back_populates="owner",
-    cascade="all, delete-orphan"
-)
+#### `cascade="all, delete-orphan"`
+Deletes child objects automatically when removed from the parent's collection or when the parent is deleted.
 
-------------------------------------S ----------------------------------
+---
 
-1️⃣ Field Customization (Field())
+## Part 2: Pydantic v2 (Validation & Schemas)
 
-You already saw basic types.
+### 1. Field Customization (`Field()`)
 
-Now advanced field options:
-
-from pydantic import BaseModel, Field
+```python
 from decimal import Decimal
+from pydantic import BaseModel, Field
 
 class Product(BaseModel):
     name: str = Field(
         min_length=2,
         max_length=100,
         title="Product Name",
-        description="Name of the product"
+        description="Name of the product",
     )
-
     price: Decimal = Field(
         gt=0,
         max_digits=10,
-        decimal_places=2
+        decimal_places=2,
     )
-Available constraints:
-Type	Constraints
-str	min_length, max_length, pattern
-int	gt, ge, lt, le
-float	gt, ge, lt, le
-Decimal	max_digits, decimal_places
+```
 
-2️⃣ Field Validators 🔥
+| Type | Available Constraints |
+|---|---|
+| `str` | `min_length`, `max_length`, `pattern` |
+| `int` | `gt`, `ge`, `lt`, `le` |
+| `float` | `gt`, `ge`, `lt`, `le` |
+| `Decimal` | `gt`, `ge`, `lt`, `le`, `max_digits`, `decimal_places` |
 
-Custom validation logic.
+---
 
-Pydantic v2 style:
-from pydantic import field_validator
+### 2. Field Validators & Model Validators (Pydantic v2)
+
+```python
+from pydantic import BaseModel, field_validator, model_validator
 
 class Product(BaseModel):
     name: str
     price: float
+    discount_price: float
 
     @field_validator("name")
     @classmethod
-    def name_must_not_be_admin(cls, value):
+    def name_must_not_be_admin(cls, value: str) -> str:
         if value.lower() == "admin":
             raise ValueError("Invalid product name")
         return value
-
-3️⃣ Model Validators (Validate Whole Object)
-from pydantic import model_validator
-
-class Product(BaseModel):
-    price: float
-    discount_price: float
 
     @model_validator(mode="after")
     def check_prices(self):
         if self.discount_price > self.price:
             raise ValueError("Discount cannot exceed price")
         return self
+```
 
-4️⃣ Computed Fields (Like Hybrid But For Schemas)
-from pydantic import computed_field
+---
 
-class Product(BaseModel):
-    price: float
+### 3. Computed Fields (Derived Data in Responses)
 
-    @computed_field
-    @property
-    def price_with_tax(self) -> float:
-        return self.price * 1.18
-
-5️⃣ Optional vs Required
-
-Very important concept.
-
-name: str            # Required
-name: Optional[str]  # Required but can be None
-name: Optional[str] = None  # Optional field
-
-6️⃣ Aliases (Rename Fields in API)
-class Product(BaseModel):
-    product_name: str = Field(alias="name")
-
-    model_config = {
-        "populate_by_name": True
-    }
-
-7️⃣ Schema Config (model_config options)
-
-In v2:
-
-from pydantic import ConfigDict
-
-class Product(BaseModel):
-    name: str
-
-    model_config = ConfigDict(
-        from_attributes=True,
-        str_strip_whitespace=True,
-        extra="forbid"
-    )
-
-8). Computed Fields (Derived Data)
-
-You can generate fields automatically.
-
+```python
 from pydantic import BaseModel, computed_field
 
-class User(BaseModel):
+class UserOut(BaseModel):
     first_name: str
     last_name: str
 
@@ -343,20 +245,150 @@ class User(BaseModel):
     @property
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}"
+```
 
-👉 Response will include:
+Output JSON includes `"full_name": "Rahul Sharma"`.
 
-{
-  "first_name": "Rahul",
-  "last_name": "Sharma",
-  "full_name": "Rahul Sharma"
-}
+---
 
+### 4. Optional vs Required Fields
 
-Common options:
-Option	What it does
-from_attributes	Allow ORM objects
-extra="forbid"	Reject unknown fields
-str_strip_whitespace	Auto trim strings
-validate_assignment	Validate on update
-frozen=True	Make immutable schema
+```python
+from typing import Optional
+
+name: str                   # Required, cannot be None
+name: Optional[str]         # Required key in JSON, value can be None
+name: Optional[str] = None  # Optional key, defaults to None
+```
+
+---
+
+### 5. Aliases & `model_config` (`ConfigDict`)
+
+```python
+from pydantic import BaseModel, ConfigDict, Field
+
+class Product(BaseModel):
+    product_name: str = Field(alias="name")
+
+    model_config = ConfigDict(
+        from_attributes=True,       # Read directly from SQLAlchemy ORM objects
+        populate_by_name=True,      # Accept either "product_name" or alias "name"
+        str_strip_whitespace=True,  # Auto-trim leading/trailing whitespace
+        extra="forbid",             # Reject unknown fields in request payload
+        # validate_assignment=True, # Re-validate when mutating fields
+        # frozen=True,              # Make schema immutable
+    )
+```
+
+---
+
+## Part 3: FastAPI Repo Audit (`D:\fastapi_project`) & Interview Gaps
+
+### What `D:\fastapi_project` Already Covers Well
+1. **Async FastAPI + Async SQLAlchemy**: `create_async_engine`, `async_sessionmaker`, `AsyncSession`, `async def get_db()` with `yield` (`backend/app/db/session.py`).
+2. **Modular `APIRouter` Architecture**: 10 feature routers mounted in `backend/app/main.py`.
+3. **Dependency Injection & Sub-dependencies**: `Depends(get_db)` → `Depends(get_current_user)` → `has_permission("...")` (`backend/app/api/deps.py`, `backend/app/core/rbac.py`).
+4. **OAuth2 + JWT + Eager Loading**: `OAuth2PasswordBearer`, `jose.jwt`, `selectinload(User.role).selectinload(Role.permissions)` (avoids N+1 queries).
+5. **Generic CRUD & Generic Response Wrapper**: `CRUDBase[Model, Create, Update]` and `ResponseSchema[T]`.
+6. **Lifespan, Middleware, Rate Limiting & Alembic**: `@asynccontextmanager async def lifespan`, `@app.middleware("http")`, `SlowAPI`, and `alembic/` migrations.
+
+### Bugs to Fix in `D:\fastapi_project` Before Demoing/Running It
+1. **`backend/app/main.py`**:
+   - Missing imports for `limiter`, `SlowAPIMiddleware`, and `RateLimitExceeded`.
+   - `JSONResponse` should be imported from `fastapi.responses`.
+   - Missing `CORSMiddleware` (needed for frontend calls).
+2. **`backend/app/api/user.py`**:
+   - Route `@router.post("?accept-invite")` has `?` instead of `"/accept-invite"`.
+   - `invite_user` sets `expired_at=...` while `accept_invite` reads `invitation.expires_at` (and doesn't mark `is_used = True`).
+   - `login` calls `await db.execute(select(User)).where(...)` — `.where(...)` must be inside `select(User).where(...)`.
+3. **`backend/app/api/deps.py`**:
+   - `payload.get("sub")` is usually a string; convert `int(user_id)` before `User.id == ...` if `User.id` is an integer.
+
+---
+
+### Must-Know FastAPI Interview Topics Missing From the Repo
+
+#### 1. `def` vs `async def` Routes (Top Interview Question!)
+- **`async def` route**: Runs directly on the single **asyncio event loop**. Never call blocking sync code (`requests.get`, `time.sleep`, sync SQLAlchemy) inside `async def` or you freeze the entire server!
+- **Regular `def` route**: FastAPI runs it automatically in an **external threadpool** (`anyio`), so blocking sync code won't block the event loop.
+
+#### 2. `BackgroundTasks` (Non-blocking post-response work)
+```python
+from fastapi import BackgroundTasks, FastAPI
+
+def send_welcome_email(email: str):
+    ...
+
+@app.post("/signup", status_code=201)
+async def signup(email: str, background_tasks: BackgroundTasks):
+    background_tasks.add_task(send_welcome_email, email)
+    return {"message": "Account created"}
+```
+
+#### 3. Proper HTTP Status Codes & `CORSMiddleware`
+```python
+from fastapi import status
+from fastapi.middleware.cors import CORSMiddleware
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.post("/items", status_code=status.HTTP_201_CREATED)
+async def create_item():
+    ...
+```
+
+#### 4. File Uploads (`UploadFile`) & OAuth2 Form Login (`OAuth2PasswordRequestForm`)
+```python
+from fastapi import Depends, File, UploadFile
+from fastapi.security import OAuth2PasswordRequestForm
+
+@app.post("/upload")
+async def upload_file(file: UploadFile = File(...)):
+    contents = await file.read()
+    return {"filename": file.filename, "size": len(contents)}
+
+@app.post("/token")
+async def login(form_data: OAuth2PasswordRequestForm = Depends()):
+    return {"username": form_data.username}
+```
+
+#### 5. Testing (`pytest`, `httpx.AsyncClient`, `dependency_overrides`)
+```python
+import pytest
+from httpx import ASGITransport, AsyncClient
+from app.main import app
+from app.db.session import get_db
+
+async def override_get_db():
+    ...  # yield test DB session
+
+app.dependency_overrides[get_db] = override_get_db
+
+@pytest.mark.asyncio
+async def test_root():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        resp = await ac.get("/")
+    assert resp.status_code == 200
+```
+
+#### 6. Global Custom Exception Handler
+```python
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    return JSONResponse(status_code=422, content={"error": "Validation failed", "details": exc.errors()})
+```
+
+#### 7. WebSockets & Streaming / SSE (For real-time & AI apps)
+- **WebSockets (`@app.websocket("/ws")`)**: Bi-directional real-time communication (chat, live notifications).
+- **Streaming / SSE (`StreamingResponse`)**: One-way server-to-client streaming (LLM token streaming, large CSV exports).
